@@ -7,11 +7,30 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
+
+            <!-- ആപ്പ് സാധാരണ തുറക്കാൻ -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- ഏത് ആപ്പിൽ നിന്നും Share ചെയ്യുമ്പോൾ നമ്മുടെ ആപ്പ് കാണിക്കാൻ -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <!-- PDF-ൽ ക്ലിക്ക് ചെയ്ത് Open with കൊടുക്കുമ്പോൾ നമ്മുടെ ആപ്പ് കാണിക്കാൻ -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
         </activity>
     </application>
 </manifest>
