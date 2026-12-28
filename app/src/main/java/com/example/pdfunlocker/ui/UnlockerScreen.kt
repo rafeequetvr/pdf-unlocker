@@ -28,7 +28,10 @@ import com.example.pdfunlocker.logic.unlockPdf
 import kotlinx.coroutines.launch
 
 @Composable
-fun UnlockerScreen() {
+fun UnlockerScreen(
+    incomingPdfUri: Uri? = null,
+    onIncomingPdfHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -40,6 +43,18 @@ fun UnlockerScreen() {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var unlockedUri by remember { mutableStateOf<Uri?>(null) }
     var unlockedFileName by remember { mutableStateOf("") }
+
+    // മറ്റ് ആപ്പുകളിൽ നിന്ന് Share ചെയ്തു വരുന്ന PDF തനിയെ ലോഡ് ചെയ്യുന്നു
+    LaunchedEffect(incomingPdfUri) {
+        if (incomingPdfUri != null) {
+            selectedUri = incomingPdfUri
+            selectedFileName = FileHelper.getFileName(context, incomingPdfUri)
+            password = ""
+            errorMessage = null
+            unlockedUri = null
+            onIncomingPdfHandled()
+        }
+    }
 
     val openPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
