@@ -16,7 +16,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
 class MainActivity : ComponentActivity() {
 
-    private var sharedPdfUri by mutableStateOf<Uri?>(null)
+    private var sharedPdfUris by mutableStateOf<List<Uri>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,14 +24,14 @@ class MainActivity : ComponentActivity() {
         PDFBoxResourceLoader.init(applicationContext)
 
         if (savedInstanceState == null) {
-            sharedPdfUri = extractPdfUri(intent)
+            sharedPdfUris = extractPdfUris(intent)
         }
 
         setContent {
             PdfUnlockerTheme {
                 UnlockerScreen(
-                    incomingPdfUri = sharedPdfUri,
-                    onIncomingPdfHandled = { sharedPdfUri = null }
+                    incomingPdfUris = sharedPdfUris,
+                    onIncomingPdfsHandled = { sharedPdfUris = emptyList() }
                 )
             }
         }
@@ -40,13 +40,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractPdfUri(intent)?.let { uri ->
-            sharedPdfUri = uri
+        val incoming = extractPdfUris(intent)
+        if (incoming.isNotEmpty()) {
+            sharedPdfUris = incoming
         }
     }
 
-    private fun extractPdfUri(intent: Intent?): Uri? {
-        if (intent == null) return null
+    private fun extractPdfUris(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
         return when (intent.action) {
             Intent.ACTION_SEND -> {
                 val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -55,10 +56,20 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
-                streamUri ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                val uri = streamUri ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                listOfNotNull(uri)
             }
-            Intent.ACTION_VIEW -> intent.data
-            else -> null
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                uris?.toList().orEmpty()
+            }
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            else -> emptyList()
         }
     }
 }
