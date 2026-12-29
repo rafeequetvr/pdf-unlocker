@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="temp_pdfs" path="temp_pdfs/" />
+    <external-files-path name="unlocked_pdfs" path="UnlockedPDFs/" />
+    <external-files-path name="locked_pdfs" path="LockedPDFs/" />
+</paths>
