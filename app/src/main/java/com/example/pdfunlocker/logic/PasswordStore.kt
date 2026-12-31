@@ -7,6 +7,7 @@ object PasswordStore {
     private const val PREF_NAME = "pdf_unlocker_local_prefs"
     private const val KEY_PASSWORDS = "saved_passwords_json"
     private const val KEY_AUTO_SAVE = "auto_save_downloads"
+    private const val KEY_AUTO_TRY = "auto_try_enabled"
 
     fun getPasswords(context: Context): List<String> {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -59,6 +60,18 @@ object PasswordStore {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AUTO_SAVE, enabled)
+            .apply()
+    }
+
+    fun isAutoTryEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_AUTO_TRY, false)
+    }
+
+    fun setAutoTryEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_TRY, enabled)
             .apply()
     }
 }
