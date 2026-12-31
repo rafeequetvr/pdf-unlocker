@@ -22,6 +22,7 @@ fun UnlockerScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var savedPasswords by remember { mutableStateOf(PasswordStore.getPasswords(context)) }
     var autoSaveEnabled by remember { mutableStateOf(PasswordStore.isAutoSaveEnabled(context)) }
+    var autoTryEnabled by remember { mutableStateOf(PasswordStore.isAutoTryEnabled(context)) }
     var showPasswordsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(incomingPdfUris) {
@@ -63,6 +64,11 @@ fun UnlockerScreen(
                     onAutoSaveChange = { enabled ->
                         autoSaveEnabled = enabled
                         PasswordStore.setAutoSaveEnabled(context, enabled)
+                    },
+                    autoTryEnabled = autoTryEnabled,
+                    onAutoTryChange = { enabled ->
+                        autoTryEnabled = enabled
+                        PasswordStore.setAutoTryEnabled(context, enabled)
                     }
                 )
             } else {
