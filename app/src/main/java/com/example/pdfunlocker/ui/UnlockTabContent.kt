@@ -3,6 +3,7 @@ package com.example.pdfunlocker.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,6 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,7 +32,9 @@ fun UnlockTabContent(
     savedPasswords: List<String>,
     onSaveNewPassword: (String) -> Unit,
     autoSaveEnabled: Boolean,
-    onAutoSaveChange: (Boolean) -> Unit
+    onAutoSaveChange: (Boolean) -> Unit,
+    autoTryEnabled: Boolean,
+    onAutoTryChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -38,10 +44,13 @@ fun UnlockTabContent(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var rememberPassword by remember { mutableStateOf(false) }
+    var manualOverride by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var statusError by remember { mutableStateOf<String?>(null) }
     var singleSuccess by remember { mutableStateOf<UnlockResult.Success?>(null) }
     var batchSuccess by remember { mutableStateOf<BatchUnlockResult?>(null) }
+
+    val isManualMode = !autoTryEnabled || manualOverride
 
     fun resetResults() {
         statusError = null
@@ -49,38 +58,47 @@ fun UnlockTabContent(
         batchSuccess = null
     }
 
-    fun runSingleUnlock(uri: Uri, mode: SaveMode, manualDest: Uri? = null, silentFail: Boolean = false) {
+    fun runSingleUnlock(
+        uri: Uri,
+        mode: SaveMode,
+        useAutoTry: Boolean,
+        manualDest: Uri? = null,
+        silentFail: Boolean = false
+    ) {
         scope.launch {
             isLoading = true
             resetResults()
-            val typedPwd = password
+            val typedPwd = if (useAutoTry) "" else password
             val result = unlockPdfSmart(
                 context = context,
                 sourceUri = uri,
                 manualPassword = typedPwd,
                 savedPasswords = savedPasswords,
                 saveMode = mode,
-                manualDestUri = manualDest
+                manualDestUri = manualDest,
+                useAutoTry = useAutoTry
             )
             when (result) {
                 is UnlockResult.Success -> {
-                    if (rememberPassword && typedPwd.isNotBlank()) {
+                    if (!useAutoTry && rememberPassword && typedPwd.isNotBlank()) {
                         onSaveNewPassword(typedPwd)
                     }
                     password = ""
                     rememberPassword = false
+                    manualOverride = false
                     if (mode == SaveMode.TEMP_SHARE) {
                         FileHelper.sharePdf(context, result.savedUri)
-                        singleSuccess = result
-                    } else {
-                        singleSuccess = result
                     }
+                    singleSuccess = result
                 }
                 UnlockResult.WrongPassword -> {
-                    statusError = if (silentFail) {
-                        "Saved passwords didn't match. Please enter the password below."
+                    if (useAutoTry) {
+                        manualOverride = true
+                        statusError = "Saved passwords didn't match. Please enter the password manually."
+                    } else if (typedPwd.isEmpty()) {
+                        statusError = "This PDF requires a password. Please enter it above."
                     } else {
-                        "Wrong password. Please try again."
+                        statusError = "Wrong password. Please try again."
                     }
                 }
                 UnlockResult.NotEncrypted -> {
@@ -94,7 +112,7 @@ fun UnlockTabContent(
         }
     }
 
-    // മറ്റ് ആപ്പുകളിൽ നിന്ന് Share ചെയ്തു വരുന്ന PDF-കൾ ഓട്ടോ-ട്രൈ ചെയ്യുന്നു
+    // മറ്റ് ആപ്പുകളിൽ നിന്ന് Share ചെയ്തു വരുന്ന PDF-കൾ
     LaunchedEffect(incomingPdfUris) {
         if (incomingPdfUris.isNotEmpty()) {
             selectedUris = incomingPdfUris
@@ -104,13 +122,15 @@ fun UnlockTabContent(
                 "${incomingPdfUris.size} PDF files selected"
             }
             password = ""
+            manualOverride = false
             resetResults()
             onIncomingHandled()
 
-            if (incomingPdfUris.size == 1 && savedPasswords.isNotEmpty() && autoSaveEnabled) {
+            if (incomingPdfUris.size == 1 && autoTryEnabled && savedPasswords.isNotEmpty() && autoSaveEnabled) {
                 runSingleUnlock(
                     uri = incomingPdfUris.first(),
                     mode = SaveMode.AUTO_DOWNLOADS,
+                    useAutoTry = true,
                     silentFail = true
                 )
             }
@@ -123,6 +143,7 @@ fun UnlockTabContent(
         if (uri != null) {
             selectedUris = listOf(uri)
             selectedTitle = FileHelper.getFileName(context, uri)
+            manualOverride = false
             resetResults()
         }
     }
@@ -137,6 +158,7 @@ fun UnlockTabContent(
             } else {
                 "${uris.size} PDF files selected (Batch)"
             }
+            manualOverride = false
             resetResults()
         }
     }
@@ -146,7 +168,7 @@ fun UnlockTabContent(
     ) { destUri ->
         val src = selectedUris.firstOrNull()
         if (destUri != null && src != null) {
-            runSingleUnlock(src, SaveMode.MANUAL_URI, manualDest = destUri)
+            runSingleUnlock(src, SaveMode.MANUAL_URI, useAutoTry = !isManualMode, manualDest = destUri)
         }
     }
 
@@ -183,47 +205,88 @@ fun UnlockTabContent(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
+                PasswordModeSelector(
+                    isManualMode = isManualMode,
+                    savedCount = savedPasswords.size,
+                    onSelectManual = {
+                        manualOverride = false
+                        onAutoTryChange(false)
                         statusError = null
                     },
-                    label = {
-                        Text(if (savedPasswords.isNotEmpty()) "Password (Optional with Auto-Try)" else "Enter PDF Password")
-                    },
-                    placeholder = {
-                        Text(if (savedPasswords.isNotEmpty()) "Leave blank to use saved passwords" else "Leave blank if only print/copy locked")
-                    },
-                    leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = "Toggle password"
-                            )
-                        }
-                    },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    onSelectAutoTry = {
+                        manualOverride = false
+                        onAutoTryChange(true)
+                        statusError = null
+                    }
                 )
 
-                if (password.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                if (isManualMode) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            statusError = null
+                        },
+                        label = { Text("Enter PDF Password") },
+                        placeholder = { Text("Type password manually") },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle password"
+                                )
+                            }
+                        },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (password.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Checkbox(
+                                checked = rememberPassword,
+                                onCheckedChange = { rememberPassword = it }
+                            )
+                            Text(
+                                text = "Save password for future Auto-Try",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
-                        Checkbox(
-                            checked = rememberPassword,
-                            onCheckedChange = { rememberPassword = it }
-                        )
-                        Text(
-                            text = "Save password for future Auto-Try",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (savedPasswords.isNotEmpty()) {
+                                    "Auto-Try will test your ${savedPasswords.size} saved password(s)."
+                                } else {
+                                    "No saved passwords yet. Add from top button or switch to Manual."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -241,23 +304,30 @@ fun UnlockTabContent(
                             scope.launch {
                                 isLoading = true
                                 resetResults()
-                                val typedPwd = password
-                                val report = unlockBatchPdfs(context, selectedUris, typedPwd, savedPasswords)
-                                if (rememberPassword && typedPwd.isNotBlank() && report.unlockedCount > 0) {
+                                val typedPwd = if (isManualMode) password else ""
+                                val report = unlockBatchPdfs(
+                                    context = context,
+                                    sourceUris = selectedUris,
+                                    manualPassword = typedPwd,
+                                    savedPasswords = savedPasswords,
+                                    useAutoTry = !isManualMode
+                                )
+                                if (isManualMode && rememberPassword && typedPwd.isNotBlank() && report.unlockedCount > 0) {
                                     onSaveNewPassword(typedPwd)
                                 }
                                 if (report.unlockedCount > 0) {
                                     batchSuccess = report
                                     password = ""
                                 } else {
-                                    statusError = "Could not unlock any files. Check password."
+                                    if (!isManualMode) manualOverride = true
+                                    statusError = "Could not unlock files. Try entering the password manually."
                                 }
                                 isLoading = false
                             }
                         } else {
                             val src = selectedUris.firstOrNull() ?: return@Button
                             if (autoSaveEnabled) {
-                                runSingleUnlock(src, SaveMode.AUTO_DOWNLOADS)
+                                runSingleUnlock(src, SaveMode.AUTO_DOWNLOADS, useAutoTry = !isManualMode)
                             } else {
                                 val suggested = FileHelper.buildUnlockedName(selectedTitle ?: "document.pdf")
                                 manualSaveLauncher.launch(suggested)
@@ -296,7 +366,7 @@ fun UnlockTabContent(
                     OutlinedButton(
                         onClick = {
                             val src = selectedUris.firstOrNull() ?: return@OutlinedButton
-                            runSingleUnlock(src, SaveMode.TEMP_SHARE)
+                            runSingleUnlock(src, SaveMode.TEMP_SHARE, useAutoTry = !isManualMode)
                         },
                         enabled = selectedUris.isNotEmpty() && !isLoading,
                         modifier = Modifier
@@ -324,6 +394,7 @@ fun UnlockTabContent(
                     selectedUris = emptyList()
                     selectedTitle = null
                     password = ""
+                    manualOverride = false
                     resetResults()
                 }
             )
@@ -346,8 +417,83 @@ fun UnlockTabContent(
                     selectedUris = emptyList()
                     selectedTitle = null
                     password = ""
+                    manualOverride = false
                     resetResults()
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PasswordModeSelector(
+    isManualMode: Boolean,
+    savedCount: Int,
+    onSelectManual: () -> Unit,
+    onSelectAutoTry: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PasswordModeChip(
+                label = "Manual",
+                icon = Icons.Rounded.Keyboard,
+                selected = isManualMode,
+                onClick = onSelectManual,
+                modifier = Modifier.weight(1f)
+            )
+            PasswordModeChip(
+                label = "Auto-Try ($savedCount)",
+                icon = Icons.Rounded.Bolt,
+                selected = !isManualMode,
+                onClick = onSelectAutoTry,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PasswordModeChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+        shadowElevation = if (selected) 1.dp else 0.dp
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
