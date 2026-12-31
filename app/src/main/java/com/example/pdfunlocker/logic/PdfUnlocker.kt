@@ -47,17 +47,29 @@ suspend fun unlockPdfSmart(
     manualPassword: String,
     savedPasswords: List<String>,
     saveMode: SaveMode,
-    manualDestUri: Uri? = null
+    manualDestUri: Uri? = null,
+    useAutoTry: Boolean = true
 ): UnlockResult = withContext(Dispatchers.IO) {
     try {
         val pdfBytes = context.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
             ?: return@withContext UnlockResult.Error("Could not read the selected PDF.")
 
         val candidates = buildList {
-            if (manualPassword.isNotEmpty()) add(manualPassword)
-            add("")
-            savedPasswords.forEach { pwd ->
-                if (pwd.isNotEmpty() && pwd !in this) add(pwd)
+            if (manualPassword.isNotEmpty()) {
+                add(manualPassword)
+                val trimmed = manualPassword.trim()
+                if (trimmed.isNotEmpty() && trimmed != manualPassword) {
+                    add(trimmed)
+                }
+            } else {
+                add("")
+            }
+
+            if (useAutoTry) {
+                if ("" !in this) add("")
+                savedPasswords.forEach { pwd ->
+                    if (pwd.isNotEmpty() && pwd !in this) add(pwd)
+                }
             }
         }
 
@@ -70,7 +82,7 @@ suspend fun unlockPdfSmart(
                 matchedPwd = candidate
                 break
             } catch (_: InvalidPasswordException) {
-                // Try next password
+                // അടുത്ത പാസ്‌വേഡ് ശ്രമിക്കുന്നു
             }
         }
 
@@ -102,7 +114,7 @@ suspend fun unlockPdfSmart(
                 outputName
             }
 
-            val wasAutoMatched = manualPassword.isEmpty() && !matchedPwd.isNullOrEmpty()
+            val wasAutoMatched = useAutoTry && manualPassword.isEmpty() && !matchedPwd.isNullOrEmpty()
             UnlockResult.Success(targetUri, finalName, wasAutoMatched)
         }
     } catch (e: Exception) {
@@ -114,14 +126,24 @@ suspend fun unlockBatchPdfs(
     context: Context,
     sourceUris: List<Uri>,
     manualPassword: String,
-    savedPasswords: List<String>
+    savedPasswords: List<String>,
+    useAutoTry: Boolean = true
 ): BatchUnlockResult = withContext(Dispatchers.IO) {
     val unlockedUris = mutableListOf<Uri>()
     var skipped = 0
     var failed = 0
 
     for (uri in sourceUris) {
-        when (val res = unlockPdfSmart(context, uri, manualPassword, savedPasswords, SaveMode.AUTO_DOWNLOADS)) {
+        when (
+            val res = unlockPdfSmart(
+                context = context,
+                sourceUri = uri,
+                manualPassword = manualPassword,
+                savedPasswords = savedPasswords,
+                saveMode = SaveMode.AUTO_DOWNLOADS,
+                useAutoTry = useAutoTry
+            )
+        ) {
             is UnlockResult.Success -> unlockedUris.add(res.savedUri)
             UnlockResult.NotEncrypted -> skipped++
             UnlockResult.WrongPassword, is UnlockResult.Error -> failed++
